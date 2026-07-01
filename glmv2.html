@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>bucky.exe // secure_session</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --black:#000000;
+    --black-soft:#0a0a0a;
+    --line:#232323;
+    --line-bright:#3a3a3a;
+    --dim:#6e6e6e;
+    --dim-bright:#9a9a9a;
+    --off:#e9e9e9;
+    --white:#ffffff;
+    --mono:'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  }
+
+  *{ box-sizing:border-box; margin:0; padding:0; }
+
+  html, body { 
+    min-height: 100%; 
+    background: var(--black); 
+  }
+
+  body{
+    font-family: var(--mono);
+    color: var(--off);
+    display: flex;
+    justify-content: center;
+    align-items: flex-start; /* Top align to prevent cutoff */
+    min-height: 100dvh; /* Dynamic viewport height for mobile */
+    position: relative;
+    padding: 16px 12px 60px; /* Bottom padding for scroll space */
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  /* Matrix Canvas Background */
+  #matrix {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    opacity: 0.12;
+    pointer-events: none;
+  }
+
+  /* Global Scanlines */
+  body::before{
+    content: "";
+    position: fixed; inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(255,255,255,0.04) 0px,
+      rgba(255,255,255,0.04) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+    z-index: 100;
+  }
+
+  /* Global Moving Phosphor Line */
+  body::after{
+    content: "";
+    position: fixed; inset: 0;
+    pointer-events: none;
+    background: linear-gradient(to bottom, transparent 0%, rgba(255,255,255,0.04) 50%, transparent 100%);
+    background-size: 100% 12px;
+    animation: scanmove 8s linear infinite;
+    z-index: 101;
+    mix-blend-mode: screen;
+  }
+  @keyframes scanmove{
+    from{ background-position: 0 -100vh; }
+    to{ background-position: 0 100vh; }
+  }
+
+  /* ============ PRELOADER ============ */
+  #preloader {
+    position: fixed;
+    inset: 0;
+    height: 100dvh; /* Mobile safe height */
+    background: var(--black);
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    padding: 24px 20px;
+    font-size: 12px;
+    line-height: 1.6;
+    transition: opacity 600ms ease, visibility 600ms ease;
+  }
+  #preloader.hidden {
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  .pre-header {
+    color: var(--dim);
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+  }
+  .pre-header .blink { animation: blink 1s steps(1) infinite; color: var(--white); }
+
+  .pre-log {
+    flex: 1;
+    color: var(--off);
+    overflow: hidden;
+    position: relative;
+  }
+  .pre-log-line {
+    white-space: pre-wrap;
+    margin-bottom: 4px;
+    opacity: 0;
+    animation: fadeIn 0.1s forwards;
+    font-size: 11.5px;
+  }
+  .pre-log-line.ok { color: var(--white); }
+  .pre-log-line.dim { color: var(--dim); }
+  .pre-log-line.alert { color: var(--off); font-weight: 700; }
+  
+  @keyframes fadeIn { to { opacity: 1; } }
+
+  .pre-progress-wrap {
+    margin-top: auto;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+  }
+  .pre-bar-container {
+    width: 100%;
+    height: 12px;
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    padding: 2px;
+    margin-bottom: 8px;
+  }
+  .pre-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: repeating-linear-gradient(
+      90deg,
+      var(--off) 0px,
+      var(--off) 4px,
+      transparent 4px,
+      transparent 6px
+    );
+    transition: width 0.2s ease;
+  }
+  .pre-stats {
+    display: flex;
+    justify-content: space-between;
+    color: var(--dim);
+    font-size: 10px;
+  }
+
+  /* Glitch Effect */
+  .glitch-text {
+    position: absolute;
+    top: 45%; left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 24px;
+    font-weight: 800;
+    color: var(--white);
+    letter-spacing: 0.1em;
+    text-shadow: 2px 0 #fff, -2px 0 #fff;
+    opacity: 0;
+    animation: glitchIn 0.3s 4s forwards, glitchShake 0.1s 4s infinite;
+    z-index: 10;
+    text-align: center;
+    width: 100%;
+  }
+  @keyframes glitchIn { to { opacity: 1; } }
+  @keyframes glitchShake {
+    0% { transform: translate(-50%, -50%) skewX(0deg); }
+    25% { transform: translate(-48%, -50%) skewX(5deg); text-shadow: 4px 0 #fff, -4px 0 #fff; }
+    50% { transform: translate(-52%, -50%) skewX(-5deg); text-shadow: -2px 0 #fff, 2px 0 #fff; }
+    75% { transform: translate(-51%, -50%) skewX(2deg); text-shadow: 2px 0 #fff, -2px 0 #fff; }
+    100% { transform: translate(-50%, -50%) skewX(0deg); }
+  }
+
+  /* ============ MAIN TERMINAL ============ */
+  .vignette{
+    position: fixed; inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 30%, rgba(0,0,0,0.85) 100%);
+    z-index: 2;
+  }
+
+  .terminal{
+    width: 100%;
+    max-width: 440px;
+    background: var(--black-soft);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow:
+      0 0 0 1px rgba(255,255,255,0.03),
+      0 50px 100px -30px rgba(0,0,0,0.95),
+      inset 0 0 120px rgba(0,0,0,0.8);
+    overflow: hidden;
+    position: relative;
+    z-index: 5;
+    margin-top: 8px; /* Space from top */
+    opacity: 0;
+    transform: scale(0.98);
+    transition: opacity 800ms ease, transform 800ms cubic-bezier(.2,.7,.3,1);
+  }
+  .terminal.active {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  /* HUD corner brackets */
+  .terminal::before, .terminal::after{
+    content: "";
+    position: absolute;
+    width: 14px; height: 14px;
+    border: 1px solid var(--dim);
+    pointer-events: none;
+    z-index: 7;
+  }
+  .terminal::before{
+    top: 6px; left: 6px;
+    border-right: none; border-bottom: none;
+  }
+  .terminal::after{
+    bottom: 6px; right: 6px;
+    border-left: none; border-top: none;
+  }
+
+  .titlebar{
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(#111,#0a0a0a);
+    position: relative;
+  }
+  .dots{ display: flex; gap: 6px; }
+  .dot{
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--line);
+  }
+  .dot.on{ background: var(--off); }
+  .dot.live{
+    background: var(--white);
+    box-shadow: 0 0 8px rgba(255,255,255,0.8);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse{
+    0%,100%{ opacity: 1; }
+    50%{ opacity: 0.3; }
+  }
+
+  .titlebar-label{
+    font-size: 10px;
+    letter-spacing: 0.05em;
+    color: var(--dim);
+    flex: 1;
+    text-align: center;
+    text-transform: uppercase;
+  }
+  .titlebar-clock{
+    font-size: 10px;
+    color: var(--dim);
+    letter-spacing: 0.02em;
+    min-width: 50px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .screen{ padding: 20px 16px 20px; position: relative; }
+
+  /* boot sequence */
+  .boot{
+    font-size: 10.5px;
+    line-height: 1.65;
+    color: var(--dim);
+    min-height: 1em;
+    margin-bottom: 4px;
+    height: 85px; /* Constrained height to save mobile space */
+    overflow: hidden;
+  }
+  .boot-line{ white-space: pre; }
+  .boot-line.ok{ color: var(--off); }
+  .boot-line.accent{ color: var(--white); text-shadow: 0 0 8px rgba(255,255,255,0.5); }
+
+  /* ASCII divider */
+  .divider{
+    color: var(--line-bright);
+    font-size: 8.5px;
+    line-height: 1;
+    margin: 16px 0 12px;
+    overflow: hidden;
+    user-select: none;
+    text-align: center;
+    letter-spacing: 0;
+  }
+
+  /* profile */
+  .profile{
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 500ms ease, transform 500ms ease;
+  }
+  .profile.show{ opacity: 1; transform: translateY(0); }
+
+  .avatar-wrap{
+    position: relative;
+    padding: 6px;
+    margin-bottom: 12px;
+  }
+  .avatar-wrap::before{
+    content: "";
+    position: absolute;
+    inset: -4px;
+    background: radial-gradient(circle at center, rgba(255,255,255,0.08), transparent 70%);
+    pointer-events: none;
+  }
+  .avatar{
+    display: grid;
+    grid-template-columns: repeat(8, 6px); /* Smaller pixels on mobile */
+    grid-template-rows: repeat(8, 6px);
+    gap: 1px;
+    padding: 8px;
+    background: var(--black);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    position: relative;
+  }
+  .px{
+    width: 6px; height: 6px;
+    background: transparent;
+    transition: background 200ms ease, box-shadow 200ms ease;
+  }
+  .px.on{
+    background: var(--off);
+    box-shadow: 0 0 5px rgba(255,255,255,0.5);
+  }
+
+  /* Handle Glitch Effect */
+  .handle{
+    font-size: 20px; /* Smaller for mobile */
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--white);
+    text-shadow: 0 0 16px rgba(255,255,255,0.4);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .handle.glitching {
+    animation: handleGlitch 0.3s infinite;
+  }
+  @keyframes handleGlitch {
+    0% { text-shadow: 2px 0 #fff, -2px 0 #fff, 0 0 16px rgba(255,255,255,0.4); transform: translateX(0); }
+    25% { text-shadow: -3px 0 #fff, 3px 0 #fff, 0 0 16px rgba(255,255,255,0.4); transform: translateX(-1px); }
+    50% { text-shadow: 4px 0 #fff, -4px 0 #fff, 0 0 16px rgba(255,255,255,0.4); transform: translateX(1px); }
+    75% { text-shadow: -2px 0 #fff, 2px 0 #fff, 0 0 16px rgba(255,255,255,0.4); transform: translateX(0); }
+    100% { text-shadow: 2px 0 #fff, -2px 0 #fff, 0 0 16px rgba(255,255,255,0.4); transform: translateX(0); }
+  }
+
+  .cursor{
+    display: inline-block;
+    width: 8px; height: 1em;
+    background: var(--white);
+    margin-left: 4px;
+    vertical-align: -3px;
+    animation: blink 1s steps(1) infinite;
+    box-shadow: 0 0 8px rgba(255,255,255,0.7);
+  }
+  @keyframes blink{ 50%{ opacity: 0; } }
+
+  .tagline{
+    margin-top: 8px;
+    font-size: 10.5px;
+    color: var(--dim);
+    letter-spacing: 0.02em;
+  }
+  .tagline .status{
+    color: var(--off);
+  }
+  .tagline .status::before{
+    content: "";
+    display: inline-block;
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    background: var(--white);
+    margin-right: 5px;
+    vertical-align: 1px;
+    box-shadow: 0 0 8px rgba(255,255,255,0.8);
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  /* system stats */
+  .sysstats{
+    display: flex;
+    gap: 12px;
+    margin-top: 14px;
+    font-size: 9px;
+    color: var(--dim);
+    letter-spacing: 0.03em;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: rgba(0,0,0,0.6);
+    font-variant-numeric: tabular-nums;
+  }
+  .sysstats span{ display: flex; align-items: center; gap: 4px; }
+  .sysstats .v{ color: var(--off); }
+
+  /* socials */
+  .socials{
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .icon-btn{
+    width: 32px; height: 32px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--off);
+    text-decoration: none;
+    background: var(--black);
+    transition: transform 180ms ease, background 150ms ease, color 150ms ease, border-color 150ms ease;
+  }
+  .icon-btn:hover, .icon-btn:focus-visible{
+    background: var(--white);
+    color: var(--black);
+    border-color: var(--white);
+    transform: translateY(-2px);
+  }
+  .icon-btn svg{ width: 14px; height: 14px; }
+
+  /* links */
+  .links{
+    list-style: none;
+    width: 100%;
+    margin-top: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px; /* Tighter gap for mobile */
+  }
+  .link-row a{
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 11px 12px; /* Tighter padding for mobile */
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: rgba(0,0,0,0.4);
+    color: var(--off);
+    text-decoration: none;
+    font-size: 11.5px; /* Smaller text for mobile */
+    letter-spacing: 0.01em;
+    transition: transform 200ms ease, background 150ms ease, color 150ms ease, border-color 150ms ease;
+    position: relative;
+    overflow: hidden;
+  }
+  .link-row a::before{
+    content: "";
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+    background: var(--white);
+    transform: scaleY(0);
+    transform-origin: bottom;
+    transition: transform 240ms ease;
+  }
+  .link-row a:hover, .link-row a:focus-visible{
+    background: var(--white);
+    color: var(--black);
+    border-color: var(--white);
+    transform: translateX(4px);
+  }
+  .link-row a:hover::before, .link-row a:focus-visible::before{
+    transform: scaleY(1);
+  }
+  .link-row .idx{
+    color: var(--dim);
+    margin-right: 10px;
+    font-weight: 500;
+    font-size: 10px;
+  }
+  .link-row a:hover .idx, .link-row a:focus-visible .idx{ color: #444; }
+  .link-row .label{
+    flex: 1;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+  .link-row .arrow{
+    opacity: 0.5;
+    transition: transform 240ms ease, opacity 150ms ease;
+  }
+  .link-row a:hover .arrow, .link-row a:focus-visible .arrow{
+    opacity: 1;
+    transform: translateX(6px);
+  }
+
+  .footer{
+    margin-top: 20px;
+    text-align: center;
+    font-size: 9px;
+    color: var(--line-bright);
+    letter-spacing: 0.06em;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+    text-transform: uppercase;
+  }
+  .footer .fc{ color: var(--dim); }
+  .footer .sep{ color: var(--line); }
+
+  .prompt{
+    margin-top: 16px;
+    font-size: 11px;
+    color: var(--dim);
+    opacity: 0;
+    transition: opacity 400ms ease 300ms;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding-bottom: 10px; /* Safe area space */
+  }
+  .profile.show .prompt{ opacity: 1; }
+  .prompt .sym{ color: var(--white); margin-right: 6px; }
+  .prompt .blink{
+    display: inline-block;
+    width: 7px; height: 1em;
+    background: var(--off);
+    vertical-align: -2px;
+    margin-left: 4px;
+    animation: blink 1s steps(1) infinite;
+  }
+
+  a:focus-visible, button:focus-visible{
+    outline: 1px solid var(--white);
+    outline-offset: 2px;
+  }
+
+  /* ============ TABLET/DESKTOP SCALING ============ */
+  @media (min-width: 480px) {
+    body {
+      padding: 40px 16px;
+      align-items: center; /* Center vertically on larger screens */
+    }
+    .terminal {
+      margin-top: 0;
+    }
+    .titlebar { padding: 12px 16px; }
+    .dots { gap: 7px; }
+    .dot { width: 9px; height: 9px; }
+    .titlebar-label, .titlebar-clock { font-size: 11px; }
+    .screen { padding: 28px 24px 24px; }
+    .boot { font-size: 11.5px; line-height: 1.8; height: 130px; }
+    .divider { font-size: 9px; margin: 20px 0 16px; }
+    .avatar { grid-template-columns: repeat(8, 7px); grid-template-rows: repeat(8, 7px); padding: 12px; }
+    .px { width: 7px; height: 7px; }
+    .handle { font-size: 26px; }
+    .cursor { width: 10px; }
+    .tagline { font-size: 11.5px; margin-top: 10px; }
+    .sysstats { font-size: 10px; gap: 18px; padding: 8px 16px; }
+    .socials { gap: 10px; margin-top: 20px; }
+    .icon-btn { width: 36px; height: 36px; }
+    .icon-btn svg { width: 16px; height: 16px; }
+    .links { gap: 8px; }
+    .link-row a { padding: 14px 14px; font-size: 12.5px; }
+    .link-row .idx { font-size: 11px; margin-right: 14px; }
+    .footer { font-size: 10px; margin-top: 24px; }
+    .prompt { font-size: 12px; margin-top: 18px; }
+    .prompt .blink { width: 8px; }
+    #preloader { padding: 40px; font-size: 13px; }
+    .pre-header { font-size: 13px; margin-bottom: 24px; padding-bottom: 12px; }
+    .pre-log-line { font-size: 13px; }
+    .glitch-text { font-size: 32px; }
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+  }
+</style>
+</head>
+<body>
+  <!-- Matrix Rain Canvas -->
+  <canvas id="matrix"></canvas>
+  <div class="vignette"></div>
+
+  <!-- ============ PRELOADER ============ -->
+  <div id="preloader">
+    <div class="pre-header">
+      <span>INITIALIZING SECURE SHELL<span class="blink">_</span></span>
+      <span id="pre-ip">192.168.1.4</span>
+    </div>
+    <div class="pre-log" id="pre-log"></div>
+    <div class="glitch-text">ACCESS GRANTED</div>
+    
+    <div class="pre-progress-wrap">
+      <div class="pre-bar-container">
+        <div class="pre-bar-fill" id="pre-bar"></div>
+      </div>
+      <div class="pre-stats">
+        <span id="pre-status">BYPASSING FIREWALL...</span>
+        <span id="pre-percent">0%</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ MAIN TERMINAL ============ -->
+  <main class="terminal" role="main" aria-label="bucky.exe link page">
+    <div class="titlebar">
+      <div class="dots">
+        <span class="dot live" aria-hidden="true"></span>
+        <span class="dot on" aria-hidden="true"></span>
+        <span class="dot" aria-hidden="true"></span>
+      </div>
+      <span class="titlebar-label">bucky.exe — /bin/zsh</span>
+      <span class="titlebar-clock" id="clock" aria-hidden="true">--:--:--</span>
+    </div>
+
+    <div class="screen">
+      <div class="boot" id="boot" aria-hidden="true"></div>
+
+      <section class="profile" id="profile">
+        <div class="avatar-wrap">
+          <div class="avatar" id="avatar" aria-hidden="true"></div>
+        </div>
+
+        <h1 class="handle" id="handle">bucky.exe<span class="cursor" aria-hidden="true"></span></h1>
+        <p class="tagline">&gt; status: <span class="status">online</span> · stealth_mode</p>
+
+        <div class="sysstats" aria-hidden="true">
+          <span>up <span class="v" id="uptime">00:00</span></span>
+          <span>ping <span class="v">12ms</span></span>
+          <span>enc <span class="v">aes-256</span></span>
+        </div>
+
+        <nav class="socials" aria-label="Social links">
+          <a class="icon-btn" href="#" aria-label="YouTube (placeholder link)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 6.5l9 5.5-9 5.5z"/></svg>
+          </a>
+          <a class="icon-btn" href="#" aria-label="Instagram (placeholder link)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="16" height="16" rx="5"/><circle cx="12" cy="12" r="3.4"/><circle cx="16.6" cy="7.4" r="0.6" fill="currentColor" stroke="none"/></svg>
+          </a>
+          <a class="icon-btn" href="https://github.com/aayushsoam" target="_blank" rel="noopener" aria-label="GitHub">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 3.3 5.4 3.6 5.4 3.6a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 10c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V22"/></svg>
+          </a>
+        </nav>
+
+        <div class="divider">━━━━━━━[ LINKS ]━━━━━━━</div>
+
+        <ul class="links">
+          <li class="link-row">
+            <a href="https://emailosint.org/" target="_blank" rel="noopener">
+              <span class="idx">01</span>
+              <span class="label">Email Data Checker</span>
+              <span class="arrow">▸</span>
+            </a>
+          </li>
+          <li class="link-row">
+            <a href="https://github.com/aayushsoam/motionsites.ai/tree/main/prompts" target="_blank" rel="noopener">
+              <span class="idx">02</span>
+              <span class="label">3D Website Prompts</span>
+              <span class="arrow">▸</span>
+            </a>
+          </li>
+          <li class="link-row">
+            <a href="https://rizz-ai-beta.vercel.app/" target="_blank" rel="noopener">
+              <span class="idx">03</span>
+              <span class="label">Rizz AI</span>
+              <span class="arrow">▸</span>
+            </a>
+          </li>
+          <li class="link-row">
+            <a href="https://tharikhe.github.io/fluxboard-landing/docs/index.html" target="_blank" rel="noopener">
+              <span class="idx">04</span>
+              <span class="label">AI Keyboard</span>
+              <span class="arrow">▸</span>
+            </a>
+          </li>
+          <li class="link-row">
+            <a href="https://drive.google.com/file/d/1lyacQhkQTL9_1ee6LnRYX_QG888hK_ng/view?usp=sharing" target="_blank" rel="noopener">
+              <span class="idx">05</span>
+              <span class="label">Freebuff Setup Guide</span>
+              <span class="arrow">▸</span>
+            </a>
+          </li>
+        </ul>
+
+        <p class="footer">
+          <span>bucky.exe</span>
+          <span class="sep">·</span>
+          <span class="fc">v1.0.0</span>
+          <span class="sep">·</span>
+          <span class="fc" id="dateline">--</span>
+        </p>
+
+        <div class="prompt" aria-hidden="true">
+          <span class="sym">$</span> awaiting_input<span class="blink"></span>
+        </div>
+      </section>
+    </div>
+  </main>
+
+<script>
+  // ============ MATRIX RAIN ============
+  const canvas = document.getElementById('matrix');
+  const ctx = canvas.getContext('2d');
+  let width, height, columns, drops;
+  
+  function setupMatrix() {
+    width = canvas.width = window.innerWidth;
+    height = canvas.height = window.innerHeight;
+    const fontSize = 14;
+    columns = Math.floor(width / fontSize);
+    drops = Array(columns).fill(1).map(() => Math.random() * -height);
+  }
+  setupMatrix();
+  window.addEventListener('resize', setupMatrix);
+
+  function drawMatrix() {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.05)';
+    ctx.fillRect(0, 0, width, height);
+    
+    ctx.fillStyle = '#ffffff'; // Pure white for strict monochrome
+    ctx.font = '14px monospace';
+    
+    for (let i = 0; i < drops.length; i++) {
+      const text = Math.random() > 0.5 ? '1' : '0';
+      ctx.fillText(text, i * 14, drops[i] * 14);
+      
+      if (drops[i] * 14 > height && Math.random() > 0.975) {
+        drops[i] = 0;
+      }
+      drops[i]++;
+    }
+  }
+  setInterval(drawMatrix, 50);
+
+  // ============ PRELOADER LOGIC ============
+  const preloader = document.getElementById('preloader');
+  const preLog = document.getElementById('pre-log');
+  const preBar = document.getElementById('pre-bar');
+  const prePercent = document.getElementById('pre-percent');
+  const preStatus = document.getElementById('pre-status');
+  const preIp = document.getElementById('pre-ip');
+
+  // Random IP for vibe
+  preIp.textContent = `${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}.${Math.floor(Math.random()*255)}`;
+
+  const hackSequence = [
+    { text: '> initializing kernel modules...', type: 'dim' },
+    { text: '> spoofing mac address [OK]', type: 'ok' },
+    { text: '> routing through proxy: socks5://127.0.0.1:9050', type: 'dim' },
+    { text: '> bypassing firewall... ', type: 'dim' },
+    { text: '> injecting payload %x41 %x42 %x43', type: 'dim' },
+    { text: '> escalating privileges... ', type: 'dim' },
+    { text: '> [OK] root access acquired', type: 'ok' },
+    { text: '> decrypting payload...', type: 'dim' },
+    { text: '> mounting /dev/sda1 to /mnt/secure', type: 'dim' },
+    { text: '> wiping logs...', type: 'dim' },
+    { text: '> [ALERT] trace detected. rerouting...', type: 'alert' },
+    { text: '> [OK] connection secured', type: 'ok' }
+  ];
+
+  let logIndex = 0;
+  let progress = 0;
+
+  function addLog() {
+    if (logIndex >= hackSequence.length) return;
+    
+    const line = document.createElement('div');
+    line.className = `pre-log-line ${hackSequence[logIndex].type}`;
+    line.textContent = hackSequence[logIndex].text;
+    preLog.appendChild(line);
+    
+    // Auto-scroll to bottom
+    preLog.scrollTop = preLog.scrollHeight;
+    
+    // Update progress
+    progress = Math.round(((logIndex + 1) / hackSequence.length) * 100);
+    preBar.style.width = progress + '%';
+    prePercent.textContent = progress + '%';
+    
+    if (progress < 100) {
+      preStatus.textContent = 'PROCESSING...';
+    } else {
+      preStatus.textContent = 'COMPLETE';
+    }
+    
+    logIndex++;
+    
+    if (logIndex < hackSequence.length) {
+      setTimeout(addLog, Math.random() * 250 + 150);
+    } else {
+      setTimeout(initTerminal, 1200);
+    }
+  }
+
+  function initTerminal() {
+    preloader.classList.add('hidden');
+    document.querySelector('.terminal').classList.add('active');
+    setTimeout(startMainBoot, 600);
+  }
+
+  // Start preloader
+  setTimeout(addLog, 500);
+
+
+  // ============ MAIN TERMINAL LOGIC ============
+  const pattern = [
+    "00111100",
+    "01111110",
+    "11011011",
+    "11011011",
+    "11111111",
+    "10111101",
+    "01100110",
+    "00100100"
+  ];
+  const avatar = document.getElementById('avatar');
+  pattern.forEach(row => {
+    [...row].forEach(bit => {
+      const px = document.createElement('div');
+      px.className = 'px';
+      if (bit === '1') px.dataset.on = '1';
+      avatar.appendChild(px);
+    });
+  });
+
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const bootEl = document.getElementById('boot');
+  const profileEl = document.getElementById('profile');
+  const handleEl = document.getElementById('handle');
+
+  const bootLines = [
+    { text: '$ execute: ./bucky.exe --stealth', cls: '' },
+    { text: '[ok] obfuscation active', cls: 'ok' },
+    { text: '[ok] dns spoofed', cls: 'ok' },
+    { text: '[ok] 5 encrypted links mounted', cls: 'ok accent' }
+  ];
+
+  function revealAvatar(){
+    const pixels = avatar.querySelectorAll('.px');
+    pixels.forEach((px, i) => {
+      if (px.dataset.on === '1'){
+        setTimeout(() => px.classList.add('on'), i * 12 + 120);
+      }
+    });
+  }
+
+  function showProfile(){
+    profileEl.classList.add('show');
+    if (!reduceMotion) revealAvatar();
+    else avatar.querySelectorAll('.px[data-on="1"]').forEach(px => px.classList.add('on'));
+    
+    // Random Glitch on Handle
+    if (!reduceMotion) {
+      setInterval(() => {
+        if (Math.random() > 0.85) {
+          handleEl.classList.add('glitching');
+          setTimeout(() => handleEl.classList.remove('glitching'), 200);
+        }
+      }, 3000);
+    }
+  }
+
+  function startMainBoot() {
+    if (reduceMotion){
+      bootEl.innerHTML = bootLines.map(l => `<div class="boot-line ${l.cls}">${l.text}</div>`).join('');
+      showProfile();
+    } else {
+      let li = 0;
+      function typeLine(){
+        if (li >= bootLines.length){
+          setTimeout(showProfile, 220);
+          return;
+        }
+        const line = bootLines[li];
+        const div = document.createElement('div');
+        div.className = 'boot-line ' + line.cls;
+        bootEl.appendChild(div);
+        let ci = 0;
+        const speed = line.cls.includes('ok') ? 14 : 26;
+        const timer = setInterval(() => {
+          div.textContent = line.text.slice(0, ci + 1);
+          ci++;
+          if (ci >= line.text.length){
+            clearInterval(timer);
+            li++;
+            setTimeout(typeLine, 130);
+          }
+        }, speed);
+      }
+      typeLine();
+    }
+    
+    // Start clock
+    tick();
+    setInterval(tick, 1000);
+  }
+
+  // Live clock + uptime + dateline
+  const clockEl = document.getElementById('clock');
+  const uptimeEl = document.getElementById('uptime');
+  const datelineEl = document.getElementById('dateline');
+  const startTime = Date.now();
+  const pad = n => String(n).padStart(2,'0');
+  const months = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+
+  function tick(){
+    const d = new Date();
+    clockEl.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+
+    const elapsed = Math.floor((Date.now() - startTime) / 1000);
+    uptimeEl.textContent = pad(Math.floor(elapsed/60)) + ':' + pad(elapsed % 60);
+
+    datelineEl.textContent = pad(d.getDate()) + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
+  }
+</script>
+
+</body>
+</html>
